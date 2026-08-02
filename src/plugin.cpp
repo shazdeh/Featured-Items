@@ -1,4 +1,5 @@
 #include "../external/MeshRenderingFrameworkAPI.h"
+#include "../external/DescriptionFrameworkAPI.cpp"
 #include "ClibUtil/editorID.hpp"
 #include "SimpleIni.h"
 #include "logger.h"
@@ -6,6 +7,7 @@
 BGSKeyword* featured;
 BGSListForm* excludeList;
 TESImageSpaceModifier* ism;
+std::string soundFX;
 FormID playerID = 0x14;
 
 int width;
@@ -53,21 +55,44 @@ public:
 void Show(StaticFunctionTag*, TESBoundObject* a_form, BSFixedString a_title = "", BSFixedString a_imagePath = "",
           BSFixedString a_text = "") {
     if (!a_form) return;
-    auto id = clib_util::editorID::get_editorID(a_form);
-    titleText = a_title.empty() ? a_form->GetName() : a_title;
-    if (a_imagePath.empty()) {
-        a_imagePath = std::format(".\\Data\\{}\\{}.dds", dir, id);
-        MeshRenderingFrameworkAPI::Mesh::Render(a_imagePath.c_str(), a_form, width,
-                                                height);
+
+    titleText = a_title;
+    if (titleText.empty()) {
+        titleText = a_form->GetName();
     }
     imagePath = a_imagePath;
+    if (imagePath.empty()) {
+        imagePath = std::format(".\\Data\\{}\\{}.dds", dir, a_form->GetFormID());
+        MeshRenderingFrameworkAPI::Mesh::Render(imagePath.c_str(), a_form, width,
+                                                height);
+    }
     descText = a_text;
-    if (a_text.empty()) {
-        if (const auto description = a_form->As<RE::TESDescription>()) {
-            RE::BSString str;
-            description->GetDescription(str, nullptr);
-            descText = str;
+    if (descText.empty()) {
+        // 1, use translation file
+        std::string translationPrefix = "$FeaturedItem_";
+        SKSE::Translation::Translate(translationPrefix + clib_util::editorID::get_editorID(a_form), descText);
+
+        // 2, Description Framework
+        if (descText.empty() && g_DescriptionFrameworkInterface) {
+            descText = g_DescriptionFrameworkInterface->GetDescription(a_form);
         }
+
+        // 3, item's own description
+        if (descText.empty()) {
+            if (const auto description = a_form->As<RE::TESDescription>()) {
+                RE::BSString str;
+                description->GetDescription(str, nullptr);
+                descText = str;
+            }
+        }
+    }
+
+    excludeList->AddForm(a_form);
+    if (ism) {
+        RE::ImageSpaceModifierInstanceForm::Trigger(ism, 1, nullptr);
+    }
+    if (!soundFX.empty()) {
+        PlaySound(soundFX.c_str());
     }
 
     auto uiMessage = UIMessageQueue::GetSingleton();
@@ -97,10 +122,6 @@ class EventSink : public BSTEventSink<TESContainerChangedEvent>, public BSTEvent
         if (!keywordForm) return BSEventNotifyControl::kContinue;
 
         if (keywordForm->HasKeyword(featured)) {
-            if (ism) {
-                RE::ImageSpaceModifierInstanceForm::Trigger(ism, 1, nullptr);
-            }
-            // excludeList->AddForm(form);
             Show(nullptr, form);
         }
 
@@ -129,7 +150,6 @@ bool PapyrusBinder(RE::BSScript::IVirtualMachine* vm) {
 bool Setup() {
     featured = TESForm::LookupByEditorID<BGSKeyword>("FeaturedItem");
     excludeList = TESForm::LookupByEditorID<BGSListForm>("FeaturedItem_ExcludeList");
-    ism = TESForm::LookupByEditorID<TESImageSpaceModifier>("FeaturedItem_IMSM");
     return featured && excludeList;
 }
 
@@ -140,6 +160,11 @@ bool LoadConfig() {
         height = std::stoi(ini.GetValue("Image", "iHeight", "400"));
         scale = std::stoi(ini.GetValue("Image", "iScale", "100"));
         dir = ini.GetValue("Path", "sDir", "FeaturedItem");
+        soundFX = ini.GetValue("Forms", "sSoundFX", "");
+        std::string imageSpace = ini.GetValue("Forms", "sImageSpace", "");
+        if (!imageSpace.empty()) {
+            ism = TESForm::LookupByEditorID<TESImageSpaceModifier>(imageSpace);
+        }
         return true;
     } else {
         return false;
@@ -155,6 +180,9 @@ void OnMessage(SKSE::MessagingInterface::Message* message) {
             RE::UI::GetSingleton()->Register(FeaturedItemMenu::MENU_NAME,
                                              []() -> RE::IMenu* { return new FeaturedItemMenu(); });
         }
+    } else if (message->type == SKSE::MessagingInterface::kPostPostLoad) {
+        DescriptionFrameworkAPI::GetDescriptionFrameworkInterface001();
+        logger::info("Description Framework installed: {}", g_DescriptionFrameworkInterface != nullptr);
     }
 }
 
