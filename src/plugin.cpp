@@ -20,6 +20,8 @@ std::string imagePath;
 std::string titleText;
 std::string descText;
 
+std::vector<std::string_view> toggledMenus;
+
 class FeaturedItemMenu : public RE::IMenu {
 public:
     static constexpr auto MENU_NAME = "FeaturedItem";
@@ -28,6 +30,8 @@ public:
         menuFlags.set(RE::UI_MENU_FLAGS::kPausesGame);
         menuFlags.set(RE::UI_MENU_FLAGS::kModal);
         menuFlags.set(RE::UI_MENU_FLAGS::kDisablePauseMenu);
+
+        depthPriority = 10;
 
         auto loaded = RE::BSScaleformManager::GetSingleton()->LoadMovie(this, uiMovie, "FeaturedItem_movie");
         if (!loaded) {
@@ -96,20 +100,40 @@ void Show(StaticFunctionTag*, TESBoundObject* a_form, BSFixedString a_title = ""
     }
 
     auto uiMessage = UIMessageQueue::GetSingleton();
-    uiMessage->AddMessage(HUDMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kHide, nullptr);
     uiMessage->AddMessage(FeaturedItemMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kShow, nullptr);
+
+    auto ui = UI::GetSingleton();
+    if (!ui) return;
+    for (std::string_view menuName : {InventoryMenu::MENU_NAME, ContainerMenu::MENU_NAME, BarterMenu::MENU_NAME,
+                                      GiftMenu::MENU_NAME, CraftingMenu::MENU_NAME, HUDMenu::MENU_NAME}) {
+        if (ui->IsMenuOpen(menuName)) {
+            if (auto menu = UI::GetSingleton()->GetMenu(menuName)) {
+                toggledMenus.push_back(menuName);
+                menu->uiMovie->SetVisible(false);
+            }
+        }
+    }
 }
 
 void Close() {
     auto uiMessage = UIMessageQueue::GetSingleton();
     uiMessage->AddMessage(FeaturedItemMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kForceHide, nullptr);
-    uiMessage->AddMessage(HUDMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kShow, nullptr);
+
     if (ism) {
         ImageSpaceModifierInstanceForm::Stop(ism);
     }
     imagePath.clear();
     titleText.clear();
     descText.clear();
+
+    auto ui = UI::GetSingleton();
+    if (!ui || toggledMenus.empty()) return;
+    for (auto menuName : toggledMenus) {
+        if (auto menu = UI::GetSingleton()->GetMenu(menuName)) {
+            menu->uiMovie->SetVisible(true);
+        }
+    }
+    toggledMenus.clear();
 }
 
 class EventSink : public BSTEventSink<TESContainerChangedEvent>, public BSTEventSink<SKSE::ModCallbackEvent> {
