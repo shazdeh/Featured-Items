@@ -104,12 +104,21 @@ void Show(StaticFunctionTag*, TESBoundObject* a_form, BSFixedString a_title = ""
 
     auto ui = UI::GetSingleton();
     if (!ui) return;
+
     for (std::string_view menuName : {InventoryMenu::MENU_NAME, ContainerMenu::MENU_NAME, BarterMenu::MENU_NAME,
                                       GiftMenu::MENU_NAME, CraftingMenu::MENU_NAME, HUDMenu::MENU_NAME}) {
         if (ui->IsMenuOpen(menuName)) {
             if (auto menu = UI::GetSingleton()->GetMenu(menuName)) {
                 toggledMenus.push_back(menuName);
                 menu->uiMovie->SetVisible(false);
+                
+                // deselect
+                GFxValue itemList;
+                if (menu->uiMovie->GetVariable(&itemList, "_root.Menu_mc.inventoryLists.itemList")) {
+                    GFxValue value;
+                    value.SetNumber(-1);
+                    itemList.SetMember("selectedIndex", value);
+                }
             }
         }
     }
